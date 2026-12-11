@@ -1911,18 +1911,13 @@ for(SysInt i=0; i<vars_in_scc.size(); i++)
     pendingCapMin.push_back(make_pair(i, DomainInt(mincap)));
     pendingCapMax.push_back(make_pair(i, DomainInt(maxcap)));
 #else
-    // This is a little odd because the adjacency list might be out of date
-    // because of pruning done earlier on another cap var.
-    // (if some vars are shared between primary and capacity vars).
-    // So need to check that assigned vars in the adjlist are actually
-    // assigned to val.
-    // It's odd because we're using a mixture of real var state and
-    // the internal data structure.
+    // Tarjan removes edges before the corresponding domain prunes are applied.
+    // Count forced occurrences in the same graph used for the upper bound.
     if(val >= domMin && val <= domMax) {
       SysInt mincap = 0;
       for(SysInt vari = 0; vari < adjlistlength[val - domMin + numvars]; vari++) {
         SysInt var = adjlist[val - domMin + numvars][vari];
-        if(varArray[var].isAssigned() && varArray[var].assignedValue() == val)
+        if(adjlistlength[var] == 1)
           mincap++;
       }
       pendingCapMin.push_back(make_pair(i, DomainInt(mincap)));
