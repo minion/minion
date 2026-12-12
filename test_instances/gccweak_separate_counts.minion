@@ -1,0 +1,11 @@
+MINION 3
+#TEST SOLCOUNT 2
+# Exactly one entry is 1, so the other is 0 and zeros must be 1.
+**VARIABLES**
+DISCRETE x[2] {0..1}
+DISCRETE zeros {0..2}
+**SEARCH**
+PRINT [[x[0],x[1],zeros]]
+**CONSTRAINTS**
+gccweak(x,[0,1],[zeros,1])
+**EOF**

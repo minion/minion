@@ -1,0 +1,10 @@
+MINION 3
+#TEST SOLCOUNT 0
+# x[i] counts occurrences of i. In [1,1,0] the count of 1 is wrong.
+**VARIABLES**
+DISCRETE x[3] {0..2}
+**SEARCH**
+PRINT [x]
+**CONSTRAINTS**
+gccweak(x,[0,1,2],x)
+**EOF**
