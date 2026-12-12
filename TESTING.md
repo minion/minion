@@ -119,7 +119,9 @@ Beyond heavy, `mini-scripts/` holds the release soak suite: five budgeted soaks 
 
 ### Constraints
 
-The random tester currently registers 69 user-facing constraint variants (the `CONSTRAINT_LIST` in `tester/src/constraint_def.rs`, plus seven equivalence groups in `EQUIVALENCE_GROUPS`). Every one is exercised by the standard, nested, work-steal, parallel-preprocess, restart, and option sweeps in both `--light` and `--heavy`.
+The random tester currently registers 69 user-facing constraint variants (the `CONSTRAINT_LIST` in `tester/src/constraint_def.rs`, plus eight equivalence groups in `EQUIVALENCE_GROUPS`). Every one is exercised by the standard, nested, work-steal, parallel-preprocess, restart, and option sweeps in both `--light` and `--heavy`.
+
+The baseline sweep for `gcc` and `gccweak` also checks two- and three-value models against the occurrence-count truth table. Five trials cover a whole input array reused as counts, a repeated input, a repeated count, one input reused as a count, and separate counts with one fixed to 1. The trial number seeds the capacity bounds, choice of slots and ordering of value/count pairs. With `--var-reuse 0`, all five use separate counts. The variant sweep compares `gcc` and `gccweak` on the same generically generated instance.
 
 The four short-tuple constraints (`shortstr2`, `haggisgac`, `haggisgac-stable`, `shortctuplestr2`) form one equivalence group: they all read `**SHORTTUPLELIST**` data and have the same declarative semantics. The fuzzer generates random short tuples with single-literal-per-variable positions (the form accepted by all four propagators; `shortctuplestr2`'s multi-literal extension is not yet exercised). `str2plus` is the standard-table reference target — every metamorphic comparison expands a constraint's truth table to a `str2plus` instance. Both backends are covered: exec-mode emits `**SHORTTUPLELIST**` blocks, and in-process mode plumbs the data through the new `shortTupleList_new` / `constraint_setShortTuples` FFI calls (added to libminion + minion-sys).
 
