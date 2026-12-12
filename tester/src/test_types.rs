@@ -7,7 +7,7 @@ extern crate rand;
 
 use self::rand::seq::IndexedRandom;
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Backend {
@@ -352,7 +352,21 @@ pub fn test_compare_solvers(
     Ok(())
 }
 
-pub fn test_constraint(config: &MinionConfig, c: &constraint_def::ConstraintDef) -> Result<()> {
+pub fn test_constraint(
+    config: &MinionConfig,
+    c: &constraint_def::ConstraintDef,
+    trial: u64,
+) -> Result<()> {
+    if matches!(c.name.as_str(), "gcc" | "gccweak") {
+        for width in [2, 3] {
+            let instance = constraint_def::gcc_count_instance(c, width, trial);
+            if let Some(table) = instance.tableise(config.maxtuples) {
+                check_against_table(config, &instance, &table)
+                    .with_context(|| format!("GCC count trial {trial}, width {width}"))?;
+            }
+        }
+    }
+
     let mut instance;
     let tups;
     let mut attempts = 0;
@@ -373,8 +387,16 @@ pub fn test_constraint(config: &MinionConfig, c: &constraint_def::ConstraintDef)
         }
     }
 
-    let ret = run_solve(config, &["-findallsols"], &instance, "original")?;
-    let ret2 = run_solve(config, &["-findallsols"], &tups, "tuples")?;
+    check_against_table(config, &instance, &tups)
+}
+
+fn check_against_table(
+    config: &MinionConfig,
+    instance: &constraint_def::ConstraintInstance,
+    table: &constraint_def::ConstraintInstance,
+) -> Result<()> {
+    let ret = run_solve(config, &["-findallsols"], instance, "original")?;
+    let ret2 = run_solve(config, &["-findallsols"], table, "tuples")?;
     // If either side hit the solution cap, the random instance is too
     // big to compare reliably — solution lists are partial prefixes.
     // Skip the trial silently rather than report a spurious mismatch.
@@ -389,7 +411,7 @@ pub fn test_constraint(config: &MinionConfig, c: &constraint_def::ConstraintDef)
     // both check multiset equality. The bounded `sample` field gives us
     // up to 16 concrete solutions per side for failure messages.
     if ret.solutions != ret2.solutions {
-        let name = &c.name;
+        let name = &instance.constraint.name;
         let n = ret.solutions.sample.len().min(10);
         let m = ret2.solutions.sample.len().min(10);
         return Err(anyhow!(format!(

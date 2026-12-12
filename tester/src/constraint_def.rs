@@ -1046,6 +1046,61 @@ fn valid_alldiffmatrix(c: &ConstraintInstance) -> bool {
     n * n == var_count && var_count > 0
 }
 
+/// Dense domains keep the counted values reachable and every capacity a
+/// plausible occurrence count. Cycle through sharing patterns so a small CI
+/// sweep exercises each one. The trial number reproduces the same model for
+/// both propagators, independently of parallel execution order.
+pub fn gcc_count_instance(
+    constraint: &ConstraintDef,
+    width: usize,
+    trial: u64,
+) -> ConstraintInstance {
+    use rand::{rngs::StdRng, SeedableRng};
+
+    let mut rng = StdRng::seed_from_u64(trial);
+    let variable = |min: usize, max: usize| {
+        Arc::new(MinionVariable {
+            var_type: Discrete,
+            name: get_unique_name("x", ""),
+            domain: (min as i64..=max as i64).collect(),
+        })
+    };
+    let literal = |value: usize| {
+        Arc::new(MinionVariable {
+            var_type: Constant,
+            name: value.to_string(),
+            domain: vec![value as i64],
+        })
+    };
+
+    let mut inputs: Vec<_> = (0..width).map(|_| variable(0, width - 1)).collect();
+    let mut counts: Vec<_> = (0..width)
+        .map(|_| variable(rng.random_range(0..=1), rng.random_range(1..=width)))
+        .collect();
+    let slot = rng.random_range(0..width);
+    let other = (slot + 1) % width;
+    let allow_sharing = VAR_REUSE_PERMILLE.load(Ordering::Relaxed) != 0;
+    match (allow_sharing, trial % 5) {
+        (true, 0) => counts.clone_from(&inputs),
+        (true, 1) => inputs[slot] = inputs[other].clone(),
+        (true, 2) => counts[slot] = counts[other].clone(),
+        (true, 3) => counts[slot] = inputs[rng.random_range(0..width)].clone(),
+        _ => counts[slot] = literal(1),
+    }
+    let mut pairs: Vec<_> = (0..width).map(literal).zip(counts).collect();
+    pairs.shuffle(&mut rng);
+    let (values, counts) = pairs.into_iter().unzip();
+    let slots = vec![inputs, values, counts];
+    ConstraintInstance {
+        constraint: constraint.clone(),
+        negated_slots: Arc::new(build_negated_slots(&slots)),
+        varlist: Arc::new(slots),
+        tuples: None,
+        short_tuples: None,
+        child_constraints: vec![],
+    }
+}
+
 fn check_gcc(_c: &ConstraintInstance, v: &[&[i64]]) -> bool {
     let primary = &v[0];
     let values = &v[1];
@@ -1390,6 +1445,7 @@ lazy_static! {
 /// while `alldiff` accepts any var type, so `gacalldiff` is the
 /// representative — generating with Discrete satisfies both.
 pub static EQUIVALENCE_GROUPS: &[&[&str]] = &[
+    &["gcc", "gccweak"],
     &["gacalldiff", "alldiff"],
     &["gaceq", "eq"],
     &["lexleq[rv]", "lexleq", "lexleq[quick]"],
