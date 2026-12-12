@@ -690,7 +690,7 @@ fn main() -> Result<()> {
     let ret: Result<()> = v.clone().into_par_iter().try_for_each(|ref c| {
         (0..opt.count)
             .into_par_iter()
-            .try_for_each(|_| test_types::test_constraint(&config, c))
+            .try_for_each(|trial| test_types::test_constraint(&config, c, trial))
             .context(format!("failure in {}", c.name))?;
 
         (0..opt.count)
