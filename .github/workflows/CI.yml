@@ -205,6 +205,7 @@ jobs:
         run: |
               export PATH=$PATH:$HOME/.cargo/bin
               cd tester
+              cargo test --release
               cargo run --release -- --minion ../bin-quick/minion \
                 --count 5 --variant-count 5 --optioncount 200 \
                 --ws-max-size 1 --numthreads 4
