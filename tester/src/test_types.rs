@@ -254,15 +254,11 @@ pub fn test_printing(
     } else {
         config.maxtuples
     };
-    let instance = (0..100)
+    let (instance, tableised) = (0..100)
         .map(|_| constraint_def::build_random_nested_tree(c, depth))
-        .find(|instance| {
-            instance
-                .vars()
-                .iter()
-                .flatten()
-                .fold(1usize, |n, var| n.saturating_mul(var.domain.len()))
-                <= limit
+        .find_map(|instance| {
+            let table = instance.tableise_bounded(limit, limit)?;
+            Some((instance, table))
         })
         .ok_or_else(|| anyhow!("could not generate a bounded printing trial for {}", c.name))?;
     let model = run_minion_lib::model_for_printing(&instance)?;
@@ -290,9 +286,6 @@ pub fn test_printing(
         reference.filename,
         printed.filename,
     );
-    let tableised = instance
-        .tableise(config.maxtuples)
-        .ok_or_else(|| anyhow!("bounded printing instance could not be tableised"))?;
     let table_model = run_minion_lib::model_for_printing(&tableised)?;
     let table_printed = run_minion::get_printing_solutions(
         config.minionexec,

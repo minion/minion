@@ -551,86 +551,59 @@ impl ConstraintInstance {
         (self.constraint.checker)(self, &slices)
     }
 
-    /// Enumerate the truth table of this constraint up to `limit`
-    /// satisfying tuples, returning `None` if either:
-    ///
-    ///   - more than `limit` satisfying tuples are found (the
-    ///     constraint is too wide to tabulate at the configured
-    ///     `--maxtuples`); or
-    ///   - the unfiltered Cartesian product exceeds an iteration
-    ///     budget proportional to `limit` (a sparse predicate over
-    ///     huge domains would walk billions of candidates and
-    ///     never collect enough — bail before time/memory blows up).
-    ///
-    /// `--size-factor 4` and beyond can produce wide-list random
-    /// instances whose Cartesian product is 10^20+; without these
-    /// caps the iteration alone OOMs the process well before any
-    /// `tuples.len() > limit` post-check.
-    fn build_tuples_capped(&self, limit: usize) -> Option<Vec<Vec<i64>>> {
-        use self::itertools::Itertools;
-
-        // Special case 0 variables.
-        if self.vars().concat().is_empty() {
-            if self.check_tuple(&[]) {
-                return Some(vec![vec![]]);
-            } else {
-                return Some(vec![]);
-            }
-        }
-        let domains: Vec<Vec<i64>> = (*self.vars())
-            .concat()
-            .iter()
-            .map(|x| x.domain.clone())
-            .collect();
-
-        // Pre-check the Cartesian product size. u128 saturates at a
-        // huge ceiling; if the product overflows or exceeds the
-        // iteration budget, bail without iterating.
-        let mut cart: u128 = 1;
-        for d in &domains {
-            cart = cart.saturating_mul(d.len() as u128);
-        }
-        // Iteration budget: 1000× the satisfying-tuple cap, with a
-        // floor at 100k. Lets sparse-predicate small-domain cases
-        // succeed (most real tester instances) while bailing fast on
-        // wide-list scaled-up instances.
-        let iter_budget: u128 = (limit as u128).saturating_mul(1000).max(100_000);
-        if cart > iter_budget {
-            return None;
-        }
-
-        let mut out: Vec<Vec<i64>> = Vec::new();
-        for t in domains.iter().cloned().multi_cartesian_product() {
-            if self.check_tuple(&t) {
-                out.push(t);
-                if out.len() > limit {
-                    return None;
-                }
-            }
-        }
-        Some(out)
+    pub fn tableise(&self, limit: usize) -> Option<ConstraintInstance> {
+        // Bound the work even for predicates with very few satisfying rows.
+        self.tableise_bounded(limit, limit.saturating_mul(1000).max(100_000))
     }
 
-    pub fn tableise(&self, limit: usize) -> Option<ConstraintInstance> {
-        let tuples = self.build_tuples_capped(limit)?;
-        if tuples.len() > limit {
+    pub fn tableise_bounded(
+        &self,
+        tuple_limit: usize,
+        assignment_limit: usize,
+    ) -> Option<ConstraintInstance> {
+        use self::itertools::Itertools;
+        use std::collections::HashMap;
+
+        // First use determines declaration and solution column order. Keep
+        // each argument position so check_tuple still sees repeats and !b.
+        let mut variables = Vec::new();
+        let mut columns = HashMap::new();
+        let mut slot_columns = Vec::new();
+        for var in self.vars().iter().flatten() {
+            let column = columns.entry(Arc::as_ptr(var)).or_insert_with(|| {
+                variables.push(var.clone());
+                variables.len() - 1
+            });
+            slot_columns.push(*column);
+        }
+
+        let assignments = variables
+            .iter()
+            .try_fold(1usize, |product, var| product.checked_mul(var.domain.len()))?;
+        if assignments > assignment_limit {
             return None;
         }
 
-        // Tableisation absorbs any `!` flags into the truth table T:
-        // `check_tuple` already flipped negated columns before deciding
-        // tuple membership, so T is in the underlying-var encoding and
-        // the table form needs no negation flags of its own.
-        let flat_len = self.vars().iter().flatten().count();
+        let mut tuples = Vec::new();
+        let domains = variables.iter().map(|var| var.domain.iter().copied());
+        let mut slots = Vec::with_capacity(slot_columns.len());
+        for assignment in domains.multi_cartesian_product() {
+            slots.clear();
+            slots.extend(slot_columns.iter().map(|&column| assignment[column]));
+            if self.check_tuple(&slots) {
+                if tuples.len() == tuple_limit {
+                    return None;
+                }
+                tuples.push(assignment);
+            }
+        }
+
+        let arity = variables.len();
         Some(ConstraintInstance {
             constraint: STANDARD_TABLE_CONSTRAINT.clone(),
-            varlist: {
-                let vars: Vec<Arc<MinionVariable>> =
-                    self.vars().iter().flatten().cloned().collect();
-                Arc::new(vec![vars])
-            },
-            negated_slots: Arc::new(vec![vec![false; flat_len]]),
-            tuples: Some(Tuples::new(tuples, flat_len)),
+            varlist: Arc::new(vec![variables]),
+            negated_slots: Arc::new(vec![vec![false; arity]]),
+            tuples: Some(Tuples::new(tuples, arity)),
             short_tuples: None,
             child_constraints: vec![],
         })
@@ -2107,4 +2080,58 @@ fn constraint_list() -> Vec<ConstraintDef> {
             valid_negative_table,
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tableise_counts_distinct_assignments_and_preserves_negated_uses() {
+        // occurrence([b, ... (19 times), !b], 1, n) gives n=1 or n=19.
+        let b = Arc::new(MinionVariable {
+            var_type: Bool,
+            name: "b".into(),
+            domain: vec![0, 1],
+        });
+        let one = Arc::new(MinionVariable {
+            var_type: Constant,
+            name: "1".into(),
+            domain: vec![1],
+        });
+        let n = Arc::new(MinionVariable {
+            var_type: Discrete,
+            name: "n".into(),
+            domain: vec![1, 19],
+        });
+        let mut negated_inputs = vec![false; 20];
+        negated_inputs[19] = true;
+        let instance = ConstraintInstance {
+            constraint: find_constraint_def("occurrence").unwrap().clone(),
+            varlist: Arc::new(vec![vec![b; 20], vec![one], vec![n]]),
+            negated_slots: Arc::new(vec![negated_inputs, vec![false], vec![false]]),
+            tuples: None,
+            short_tuples: None,
+            child_constraints: vec![],
+        };
+        let table = instance.tableise_bounded(2, 4).unwrap();
+        assert!(!table.has_any_negated());
+        assert!(!table.has_repeated_vars());
+        let tuples = table.tuples.unwrap();
+        assert_eq!(tuples.arity, 3);
+        assert_eq!(tuples.tupledata, [[0, 1, 1], [1, 1, 19]]);
+        assert!(instance.tableise_bounded(2, 3).is_none());
+        assert!(instance.tableise_bounded(1, 4).is_none());
+    }
+
+    #[test]
+    fn tableise_zero_arity() {
+        for (name, expected_rows) in [("true", 1), ("false", 0)] {
+            let original = build_random_instance(find_constraint_def(name).unwrap());
+            let table = original.tableise_bounded(expected_rows, 1).unwrap();
+            let tuples = table.tuples.unwrap();
+            assert_eq!(tuples.arity, 0);
+            assert_eq!(tuples.tupledata.len(), expected_rows);
+        }
+    }
 }
