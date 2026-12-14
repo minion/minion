@@ -4,6 +4,13 @@ Minion's own release notes are in [`history.md`](https://github.com/minion/minio
 at the top of the repository. This file covers the Rust crate, which is
 versioned separately from the solver.
 
+## 0.1.4 — 2026-12-14
+
+- Update the embedded solver to Minion 2.1.1. `GccWeak` could return an
+  assignment with an incorrect occurrence count, including when the count
+  variables were separate from the inputs.
+- Fix heap corruption when MinGW worker threads exit.
+
 ## 0.1.3 — 2026-11-18
 
 - Fix printed variable declarations, true/false syntax, inline tuples, and

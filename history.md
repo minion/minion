@@ -1,3 +1,15 @@
+## Minion 2.1.1 — December 14, 2026
+
+- Fixed a wrong answer in `gccweak`. When pruning forced an input to a single
+  value, the solver could report too few occurrences of that value. This
+  affected models with separate count variables as well as models that reused
+  input variables as counts.
+- Fixed heap corruption on MinGW when solver worker threads exited.
+- Fixed parsing of empty inline tables, zero-arity tuples and empty watched
+  constraint lists. Ragged tables with an empty first row are now rejected.
+- Fixed statistics for empty and nearly empty instances, and reset wall-clock
+  timers between library runs so a previous run's time limit cannot stop a later solve.
+
 - August 27, 2026 : Minion 2.1
 
 This release is bug fixes and documentation. Nearly all of the bugs were found by our own testing rather than reported by users, and most need unusual instances to trigger, so we do not expect them to affect many people. It is worth upgrading if you use the parallel search modes, or if your instances are produced by a modelling tool rather than written by hand.
